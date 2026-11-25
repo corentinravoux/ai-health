@@ -9,7 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-INSTALL_HINT = ("~/.local/bin/uv pip install --python ~/Software/venv/bin/python "
+INSTALL_HINT = ("~/.local/bin/uv pip install --python ~/Software/perso/claude_env_perso/.venv/bin/python "
                 "netron model-explorer model-explorer-gguf")
 
 

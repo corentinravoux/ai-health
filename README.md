@@ -22,12 +22,12 @@ stops or reconfigures your servers.
 
 ## Install
 
-The app runs in the single Python environment of this PC, `~/Software/venv`
-(Python 3.14, created with `--system-site-packages` so the system GTK
+The app runs in the single Python environment of this PC, `~/Software/perso/claude_env_perso/.venv`
+(repo `claude_env_perso`, Python 3.14 with `--system-site-packages` so the system GTK
 bindings are visible to pywebview).
 
 ```bash
-UV=~/.local/bin/uv; PY=~/Software/venv/bin/python
+UV=~/.local/bin/uv; PY=~/Software/perso/claude_env_perso/.venv/bin/python
 $UV pip install --python $PY -e ~/Software/llama.cpp/gguf-py   # gguf, tracks your llama.cpp
 $UV pip install --python $PY -e "~/Software/ai-health[desktop,dev]"
 ~/Software/ai-health/scripts/install-desktop-entry.sh          # adds it to the app menu
@@ -105,13 +105,13 @@ with the [`model-explorer-gguf`](https://pypi.org/project/model-explorer-gguf/)
 adapter:
 
 ```bash
-~/.local/bin/uv pip install --python ~/Software/venv/bin/python netron model-explorer model-explorer-gguf
+~/.local/bin/uv pip install --python ~/Software/perso/claude_env_perso/.venv/bin/python netron model-explorer model-explorer-gguf
 ```
 
 ## Development
 
 ```bash
-~/Software/venv/bin/python -m pytest                       # tests use fakes and tiny synthetic GGUFs
+~/Software/perso/claude_env_perso/.venv/bin/python -m pytest                       # tests use fakes and tiny synthetic GGUFs
 python -m ai_health.devtools.fake_server --port 8099       # a fake llama-server with moving counters
 python -m ai_health.devtools.make_demo_gguf demo.gguf --experts 32
 python -m ai_health.devtools.screenshot out.png --mode explorer --open demo.gguf
