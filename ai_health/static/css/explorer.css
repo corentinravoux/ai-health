@@ -140,14 +140,15 @@
 
 /* Details */
 .details { flex: 1; min-height: 0; overflow-y: auto; margin-right: -20px; padding-right: 20px; display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 0 56px; align-content: start; }
+.details h2 { line-height: 30px; }
 .details .left { display: grid; gap: 26px; align-content: start; }
 .details .title-row .look-field { width: 220px; }
-.bars { display: grid; grid-template-columns: max-content minmax(60px, 1fr) max-content max-content; gap: 9px 14px; align-items: center; margin-top: 12px; }
+.bars { display: grid; grid-template-columns: max-content minmax(60px, 1fr) max-content max-content; gap: 9px 14px; align-items: center; margin-top: 8px; }
 .bars .numbers { text-align: right; }
-.path { overflow-wrap: anywhere; margin: 6px 0 14px; }
+.path { overflow-wrap: anywhere; margin: 2px 0 14px; }
 .said { table-layout: fixed; margin-top: 8px; }
 .said td { height: auto; padding-top: 6px; padding-bottom: 6px; vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
-.said td:first-child { width: 46%; color: var(--look-muted); }
+.said td:first-child { width: 48%; color: var(--look-muted); }
 
 @media (min-width: 1360px) {
   .parts { grid-template-columns: 232px minmax(0, 1fr) 320px; gap: 0 36px; }

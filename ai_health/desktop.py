@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from ai_health.settings import Settings
 
-ICON = Path(__file__).parent / "static" / "icon.svg"
+LOOK = Path(__file__).parent / "static" / "look"
+ICON = LOOK / "icon.svg"
 
 
 class JsApi:
@@ -31,14 +33,21 @@ def drop_js(path: str) -> str:
     return f"window.aiHealthDropped && window.aiHealthDropped({json.dumps(path)})"
 
 
+def ground(theme: str) -> str:
+    """Colour of the page in this theme, shown before the page is."""
+    theme = "light" if theme == "light" else "dark"
+    css = (LOOK / "look.css").read_text("utf-8")
+    return re.search(rf'data-theme="{theme}"\].*?--look-ground: (#\w+)', css)[1]
+
+
 def run_window(url: str, settings: Settings) -> None:
     """Blocks until the window is closed; updates ``settings`` width/height."""
     import webview
 
     api = JsApi()
     window = webview.create_window(
-        "ai-health", url, js_api=api, width=settings.width, height=settings.height,
-        min_size=(1100, 700), background_color="#0e1013", text_select=True)
+        "AI health", url, js_api=api, width=settings.width, height=settings.height,
+        min_size=(1100, 700), background_color=ground(settings.theme), text_select=True)
     api._window = window
 
     def on_resized(width, height):

@@ -9,11 +9,11 @@ mkdir -p "$(dirname "$DEST")"
 cat > "$DEST" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=ai-health
+Name=AI health
 GenericName=Local LLM monitor
 Comment=Watch a local llama.cpp LLM (tokens/s, VRAM, RAM) and explore GGUF models
 Exec=$EXE
-Icon=$REPO/ai_health/static/icon.svg
+Icon=$REPO/ai_health/static/look/icon.svg
 Terminal=false
 Categories=System;Monitor;Development;
 StartupWMClass=ai-health

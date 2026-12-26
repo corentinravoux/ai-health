@@ -1,7 +1,7 @@
 // No model is open: give a GGUF file (path, system dialog, drop, recent, found).
 import { api } from "../api.js";
 import { h } from "../ui.js";
-import { basename, bytes } from "../format.js";
+import { basename, bytes, capital } from "../format.js";
 
 export function mount(root, { onOpen }) {
   const input = h("input", { class: "look-field", type: "text", placeholder: "/home/you/models/model.gguf", "aria-label": "Path of a .gguf file", spellcheck: "false" });
@@ -29,7 +29,7 @@ export function mount(root, { onOpen }) {
       status.hidden = true;
       input.classList.remove("wrong");
     } catch (e) {
-      say(h("span", { class: "bad" }, e.message));
+      say(h("span", { class: "bad" }, capital(e.message)));
       input.classList.add("wrong");
     }
   };

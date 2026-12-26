@@ -24,7 +24,7 @@ function metadata(arch) {
   const fill = () => {
     const q = search.value.trim().toLowerCase();
     const rows = entries.filter(([k, v]) => !q || k.toLowerCase().includes(q) || v.toLowerCase().includes(q));
-    body.replaceChildren(...(rows.length ? rows.map(([k, v]) => h("tr", {}, h("td", {}, k), h("td", {}, v)))
+    body.replaceChildren(...(rows.length ? rows.map(([k, v]) => h("tr", {}, h("td", {}, k.replace(/[._]/g, "$&\u200b")), h("td", {}, v)))
       : [h("tr", {}, h("td", { class: "look-muted", colspan: 2 }, "Nothing with these letters."))]));
   };
   search.addEventListener("input", fill);
