@@ -40,7 +40,7 @@ function whoHolds(sample) {
     if (large) said.push(`${models.get(x.pid) ? modelName(models.get(x.pid)) : x.name} ${bytes(x.bytes)}`);
     else rest += x.bytes;
   }
-  if (rest) said.push(`desktop ${gb(rest)} GB`);
+  if (rest) said.push(`desktop ${gb(rest)}\u00a0GB`);
   return said.join(", ");
 }
 

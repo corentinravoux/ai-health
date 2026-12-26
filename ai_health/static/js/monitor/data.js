@@ -33,7 +33,7 @@ export function holders(sample) {
     if (!p.used_bytes) continue;
     known += p.used_bytes;
     const x = info.get(p.pid) || {};
-    out.push({ pid: p.pid, name: x.name || String(p.pid), bytes: p.used_bytes, kind: x.is_llama ? "llama" : "other" });
+    out.push({ pid: p.pid, name: x.name || `process ${p.pid}`, bytes: p.used_bytes, kind: x.is_llama ? "llama" : "other" });
   }
   out.sort((a, b) => (a.kind === b.kind ? b.bytes - a.bytes : a.kind === "llama" ? -1 : 1));
   if (g.mem_used > known) out.push({ name: "Driver, and what has no name", bytes: g.mem_used - known, kind: "driver" });

@@ -155,6 +155,13 @@
 }
 /* The smallest window of the app: the numbers go under the list. */
 @media (max-width: 1180px) {
+  .inside { padding-left: 24px; padding-right: 24px; }
+  .facts { column-gap: 18px; }
+  .kinds { column-gap: 12px; } .drawing .title-row { gap: 4px; } .zoom .size { min-width: 46px; }
+  .parts { grid-template-columns: 180px minmax(0, 1fr) 224px; gap: 0 20px; }
+  .weights .look-facts { grid-template-columns: 78px minmax(0, 1fr); }
+}
+@media (max-width: 1060px) {
   .parts { grid-template: minmax(0, 2fr) minmax(0, 3fr) auto / 256px minmax(0, 1fr); gap: 0 28px; }
   .middle { grid-area: 1 / 2 / 3 / 3; }
   .weights { grid-area: 2 / 1; margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--look-line); }
@@ -164,7 +171,7 @@
   .inside:has(> .work:not([hidden])) { overflow: auto; }
   .work, .parts, .details { flex: none; }
   .parts { display: block; }
-  .drawing { height: 480px; } .place, .weights { margin-bottom: 22px; }
+  .middle { margin-top: 22px; } .drawing { flex: none; height: 480px; } .place, .weights { margin-bottom: 22px; }
   .tensors { height: 320px; margin-top: 20px; }
   .start .row, .place .row { flex-wrap: wrap; } .start .row .look-field { flex-basis: 100%; }
 }

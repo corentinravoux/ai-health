@@ -248,7 +248,9 @@ function draw(arch, L, idx, device, sel, outputDevice, W) {
       for (const c of first || []) out.push(wire(`M${c.x + c.w / 2} ${yRow}V${cy}H${cx}`, "wire thin"));
       if (d) { out.push(wire(`M${cx} ${cy}H${X1 - d.w / 2}V${y + 12 + CHIP}`, "wire thin"), put(d, X1 - d.w, y + 12)); }
       out.push(s("circle", { class: "node", cx, cy, r: 11 }), wire(gate ? `M${cx - 4} ${cy - 4}l8 8M${cx + 4} ${cy - 4}l-8 8` : `M${cx - 5} ${cy + 3}h4l5 -7`, "inside"));
-      out.push(text(cx + 18, cy - 5, gate ? "SiLU(gate) × up" : "activation"));
+      const does = gate ? "SiLU(gate) × up" : "activation";
+      const room = !d || cx + 24 + wide(does, "small") < X1 - d.w / 2;  // else the line to "down" would cross it
+      out.push(room ? text(cx + 18, cy - 5, does) : text(cx - 18, cy - 5, does, "small", "end"));
       return [...out, ...row.at(yRow)];
     } };
   }

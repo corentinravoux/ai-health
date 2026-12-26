@@ -63,9 +63,10 @@
 .server .talks { margin: 12px 0 10px; }
 
 .now .look-table { table-layout: fixed; }
-.now .look-table th:first-child { width: 32%; }
-.now .look-table .number { width: 13%; }
-.now .look-table .number:nth-child(3) { width: 17%; }
+.needs + .servers[hidden] + .look-table { margin-top: 18px; }
+.now .look-table th:first-child { width: 30%; }
+.now .look-table .number { width: 12%; }
+.now .look-table .number:nth-child(3) { width: 15%; }
 .now .look-table .number:last-child { width: 9%; }
 .now .look-table td .look-muted { margin-left: 10px; }
 .now .look-table .child td:first-child { padding-left: 22px; }

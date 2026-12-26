@@ -26,7 +26,7 @@ export function mount(root) {
       const r = await api.post("/api/model/placement", body);
       if (id === seq) store.set("placement", r);
     } catch (e) {
-      if (id === seq) fits.replaceChildren(h("div", { class: "look-error" }, e.message));
+      if (id === seq) fits.replaceChildren(h("div", { class: "look-error" }, e.message.replace(/^\w+Error: /, "")));
     }
   };
   select.addEventListener("change", run);

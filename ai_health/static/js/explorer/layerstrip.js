@@ -39,13 +39,11 @@ export function mount(root) {
       c.setAttribute("aria-selected", String(i === L));
       c.tabIndex = i === L ? 0 : -1;
     });
-    axis.replaceChildren(h("span", {}, "0"), h("span", {}, String(Math.floor(n / 2))), h("span", {}, String(n - 1)));
+    axis.replaceChildren(h("span", {}, "0"), h("span", {}, arch.block.hybrid ? "with a dot: state space" : String(Math.floor(n / 2))), h("span", {}, String(n - 1)));
     const count = { GPU: 0, CPU: 0, MIXED: 0 };
     for (const l of place?.layers || []) count[l.device]++;
-    const said = place ? [count.GPU && `${count.GPU} on the card`, count.CPU && `${count.CPU} on the processor`, count.MIXED && `${count.MIXED} split`]
-      : [`${n}, one is drawn above`];
-    if (arch.block.hybrid) said.push("a dot: state space");
-    info.textContent = said.filter(Boolean).join(", ");
+    info.textContent = !place ? `${n}, one is drawn above`
+      : `${count.GPU === n ? "all" : count.GPU || "none"}${count.GPU && count.GPU < n ? ` of ${n}` : ""} on the card${count.MIXED ? `, ${count.MIXED} split` : ""}`;
   };
   cells.addEventListener("click", (e) => {
     const c = e.target.closest("button");
