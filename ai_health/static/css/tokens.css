@@ -6,18 +6,14 @@
  * everywhere (readout, chart trace, VRAM map, diagram overlay):
  *   tokens/s  phosphor green   VRAM  amber   RAM  cyan
  *   GPU       violet           CPU   sand    danger  red (only real danger)
- * Type: Instrument Sans (UI, sentence case, no tracked caps) and Martian
+ * Type: Barlow (UI, sentence case, no tracked caps) and Martian
  * Mono with tabular figures for numbers only. The memorable element is the
  * VRAM map (monitor) and the architecture diagram (explorer); the rest
  * stays quiet. Contrast: --fg-dim on --panel ≥ 4.5:1 in both themes.
  */
-@font-face {
-  font-family: "Instrument Sans";
-  src: url("../vendor/fonts/InstrumentSans-var.woff2") format("woff2");
-  font-weight: 400 700;
-  font-stretch: 75% 100%;
-  font-display: swap;
-}
+@font-face { font-family: "Barlow"; font-weight: 400; src: url("../vendor/fonts/Barlow-Regular.ttf"); font-display: swap; }
+@font-face { font-family: "Barlow"; font-weight: 500; src: url("../vendor/fonts/Barlow-Medium.ttf"); font-display: swap; }
+@font-face { font-family: "Barlow"; font-weight: 600; src: url("../vendor/fonts/Barlow-SemiBold.ttf"); font-display: swap; }
 @font-face {
   font-family: "Martian Mono";
   src: url("../vendor/fonts/MartianMono-var.woff2") format("woff2");
@@ -28,29 +24,29 @@
 
 :root {
   color-scheme: dark;
-  --bg: #101215;
-  --panel: #16191d;
-  --panel-2: #1c2025;
-  --panel-3: #232830;
-  --line: #2a2f36;
-  --line-strong: #3a414a;
-  --fg: #e8e6e1;
-  --fg-dim: #a3a7ad;
-  --fg-faint: #6f757d;
+  --bg: #0F0F0F;
+  --panel: #1A1A1A;
+  --panel-2: #232323;
+  --panel-3: #333333;
+  --line: #383838;
+  --line-strong: #4C4C4C;
+  --fg: #F0EFEC;
+  --fg-dim: #C4C3BE;
+  --fg-faint: #A5A49F;
 
   --tps: #8ee07a;
   --vram: #f2b544;
   --ram: #5cc8e0;
   --gpu: #a993f5;
   --cpu: #d9c7a0;
-  --danger: #f06a5c;
+  --danger: #FF7A6E;
   --warn: #e8d46a;
-  --other: #59616b;
-  --free: #1f2329;
+  --other: #666666;
+  --free: #232323;
   --gpu-place: #f2b544;   /* placement overlay: GPU (amber, it is VRAM) */
   --cpu-place: #d9c7a0;   /* placement overlay: CPU (sand, it is RAM/CPU) */
 
-  --font-ui: "Instrument Sans", system-ui, sans-serif;
+  --font-ui: "Barlow", system-ui, sans-serif;
   --font-num: "Martian Mono", ui-monospace, monospace;
 
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px; --s7: 48px;
@@ -63,25 +59,25 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #eceef1;
-  --panel: #ffffff;
-  --panel-2: #f5f6f8;
-  --panel-3: #e9ecef;
-  --line: #d6dbe0;
-  --line-strong: #b9c0c8;
-  --fg: #15181c;
-  --fg-dim: #4c535b;
-  --fg-faint: #7c838b;
+  --bg: #E9E9E9;
+  --panel: #FFFFFF;
+  --panel-2: #F4F4F4;
+  --panel-3: #DEDEDE;
+  --line: #D6D6D6;
+  --line-strong: #B4B4B4;
+  --fg: #1B1B1A;
+  --fg-dim: #454441;
+  --fg-faint: #5C5B57;
 
   --tps: #2c8a2a;
   --vram: #b57309;
   --ram: #0b7d96;
   --gpu: #6748d4;
   --cpu: #86704a;
-  --danger: #c9362a;
+  --danger: #B02E23;
   --warn: #8d7b05;
-  --other: #a8b0b8;
-  --free: #eef0f2;
+  --other: #B4B4B4;
+  --free: #F4F4F4;
   --gpu-place: #c98411;
   --cpu-place: #a08a62;
 }

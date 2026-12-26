@@ -38,7 +38,7 @@ def run_window(url: str, settings: Settings) -> None:
     api = JsApi()
     window = webview.create_window(
         "ai-health", url, js_api=api, width=settings.width, height=settings.height,
-        min_size=(1100, 700), background_color="#0e1013", text_select=True)
+        min_size=(1100, 700), background_color="#0F0F0F", text_select=True)
     api._window = window
 
     def on_resized(width, height):

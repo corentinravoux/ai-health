@@ -69,7 +69,7 @@ export function mount(root) {
                   p: { range: (u, mn, mx) => [0, Math.max(1, mx * 1.15)] } },
         axes: [
           { stroke: axisColor, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid }, size: 28,
-            font: "11px Instrument Sans", space: 90,
+            font: "11px Barlow", space: 90,
             values: (u, vals) => {
               const span = (u.scales.x.max ?? 0) - (u.scales.x.min ?? 0);
               const opt = span < 300 ? { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }

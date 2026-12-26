@@ -118,7 +118,7 @@ python -m ai_health.devtools.screenshot out.png --mode explorer --open demo.gguf
 ```
 
 The front end is plain HTML, CSS and ES modules with no build step;
-uPlot and the fonts (Instrument Sans, Martian Mono, SIL OFL) are vendored in
+uPlot and the fonts (Barlow, Martian Mono, SIL OFL) are vendored in
 `ai_health/static/vendor/`, so the app works offline.
 
 ## License
