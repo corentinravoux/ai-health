@@ -1,16 +1,17 @@
-// Placement panel: pick a running server (or type flags) -> where every tensor
-// lives and whether it fits in VRAM.
+// What lands on the card: choose a running server, or type flags, and see where
+// every tensor goes and whether it fits.
 import { api } from "../api.js";
 import { store } from "../store.js";
 import { h } from "../ui.js";
-import { basename, bytes, gib } from "../format.js";
+import { bytes, gb, modelName } from "../format.js";
 
 export function mount(root) {
-  const select = h("select", { "aria-label": "Placement source" });
-  const flags = h("input", { type: "text", placeholder: "-ngl 99 -c 8192 --n-cpu-moe 4", "aria-label": "llama.cpp flags", spellcheck: "false" });
-  const clear = h("button", { class: "btn" }, "Hide overlay");
-  const result = h("div", { class: "place-body" });
-  root.append(h("div", { class: "place-row" }, h("h3", {}, "GPU placement"), select, flags, clear), result);
+  const select = h("select", { class: "look-field small", "aria-label": "Whose flags" });
+  const flags = h("input", { class: "look-field small", type: "text", placeholder: "-ngl 99 -c 8192 --n-cpu-moe 4", "aria-label": "llama.cpp flags", spellcheck: "false" });
+  const clear = h("button", { class: "look-link", hidden: true }, "Clear");
+  const fits = h("div", { class: "fits" });
+  const result = h("div", { class: "result" });
+  root.append(h("div", { class: "row" }, h("b", {}, "On the card with"), select, flags, fits, clear), result);
   let lastServers = null;
   let timer = null;
   let seq = 0;  // only the latest request may update the overlay
@@ -18,15 +19,14 @@ export function mount(root) {
   const run = async () => {
     const v = select.value;
     flags.hidden = v !== "flags";
-    if (!v || v === "none") { seq++; store.set("placement", null); result.replaceChildren(h("div", { class: "dim", style: { fontSize: "12.5px" } },
-      "Choose a running llama-server or type flags to see which layers land on the GPU.")); return; }
+    if (!v || v === "none") { seq++; store.set("placement", null); result.replaceChildren(); fits.replaceChildren(); return; }
     const body = v === "flags" ? { flags: flags.value } : { pid: Number(v) };
     const id = ++seq;
     try {
       const r = await api.post("/api/model/placement", body);
       if (id === seq) store.set("placement", r);
     } catch (e) {
-      if (id === seq) result.replaceChildren(h("div", { class: "insp-note" }, e.message));
+      if (id === seq) fits.replaceChildren(h("div", { class: "look-error" }, e.message));
     }
   };
   select.addEventListener("change", run);
@@ -39,12 +39,12 @@ export function mount(root) {
     if (key === lastServers) return;
     lastServers = key;
     const cur = select.value;
-    select.replaceChildren(h("option", { value: "none" }, "No overlay"),
-      ...servers.map((s) => h("option", { value: String(s.pid) }, `llama-server :${s.port}, ${basename(s.model)}`)),
-      h("option", { value: "flags" }, "Type flags…"));
+    select.replaceChildren(h("option", { value: "none" }, "choose…"),
+      ...servers.map((s) => h("option", { value: String(s.pid) }, `port ${s.port}, ${modelName(s.model)}`)),
+      h("option", { value: "flags" }, "flags I type"));
     if ([...select.options].some((o) => o.value === cur)) select.value = cur;
     else if (cur && cur !== "none" && cur !== "flags") {
-      // the server this overlay came from has stopped: drop the overlay
+      // the server this came from has stopped: show no placement
       select.value = "none";
       run();
     }
@@ -60,27 +60,27 @@ export function mount(root) {
   store.on("model", () => { if (select.value !== "none") run(); }, { immediate: false });
 
   store.on("placement", (r) => {
+    clear.hidden = !r;
     if (!r) { flags.hidden = select.value !== "flags"; return; }
     const v = r.vram, p = r.placement;
-    const cap = v.capacity || v.total || 1;
-    const scaleMax = Math.max(cap, v.total);
-    const pctW = (b) => `${(100 * b) / scaleMax}%`;
-    const short = v.capacity ? v.total - v.capacity : null;
+    const most = Math.max(v.capacity || 0, v.total) || 1;
+    const part = (cls, b, title) => h("div", { class: cls, title, style: { width: `${(100 * b) / most}%` } });
+    const over = v.capacity ? v.total - v.capacity : null;
+    const kind = (cls, name, b) => h("li", {}, h("i", { class: cls }), name, h("b", {}, bytes(b)));
+    fits.replaceChildren(
+      h("div", { class: "look-gauge" }, part("w", v.weights, "Weights"), part("c", v.kv_cache, "Conversation"), part("s", v.compute_buffer, "Working room"),
+        over > 0 ? h("div", { class: "end", style: { left: `${(100 * v.capacity) / most}%` } }) : ""),
+      over === null ? "" : h("b", { class: over > 0 ? "bad" : null }, over > 0 ? `Does not fit, ${bytes(over)} too much` : `Fits, ${bytes(-over)} to spare`));
+    const how = result.querySelector("details")?.open;
     result.replaceChildren(
-      h("div", { class: "vbar", title: "Weights on GPU, KV cache, compute buffer, against VRAM capacity" },
-        h("span", { style: { width: pctW(v.weights), background: "var(--gpu-place)" } }),
-        h("span", { style: { width: pctW(v.kv_cache), background: "color-mix(in srgb, var(--gpu-place) 55%, var(--bg))" } }),
-        h("span", { style: { width: pctW(v.compute_buffer), background: "repeating-linear-gradient(135deg, var(--gpu-place) 0 2px, transparent 2px 5px)" } }),
-        v.capacity ? h("span", { class: "cap", style: { left: `calc(${pctW(v.capacity)} - 1px)` } }) : ""),
-      h("div", { class: "place-res" },
-        h("span", {}, "Weights ", h("b", {}, bytes(v.weights)), ", KV cache ", h("b", {}, bytes(v.kv_cache)), ", compute ", h("b", {}, bytes(v.compute_buffer))),
-        v.capacity ? (short > 0
-          ? h("b", { class: "bad" }, `Does not fit: ${gib(short, 2)} GiB over ${gib(v.capacity, 0)} GiB`)
-          : h("b", { class: "good" }, `Fits, ${gib(-short, 2)} GiB to spare`)) : "",
-        h("span", {}, "CPU keeps ", h("b", {}, bytes(p.cpu_weight_bytes))),
-        p.estimated ? h("span", { class: "badge", title: "Depends on --fit or free VRAM at load time; computed from current free VRAM." }, "estimated") : ""),
-      h("details", {}, h("summary", {}, `How this was worked out (${r.source})`),
-        h("ul", { class: "rules" }, ...[...p.rules, ...v.notes].map((x) => h("li", {}, x)))));
+      h("ul", { class: "kinds" },
+        kind("w", "weights", v.weights), kind("c", "conversation", v.kv_cache), kind("s", "working room", v.compute_buffer),
+        v.capacity ? h("li", {}, "the card has", h("b", {}, `${gb(v.capacity, 0)} GB`)) : "",
+        h("li", {}, "on the processor", h("b", {}, bytes(p.cpu_weight_bytes))),
+        p.estimated ? h("li", { class: "look-muted", title: "It depends on --fit, or on what is free on the card when the model starts; worked out from what is free now." }, "an estimate") : ""),
+      h("details", { class: "look-more", open: how }, h("summary", {}, "How it is worked out"),
+        h("ul", { class: "rules look-muted" }, h("li", {}, r.source === "flags" ? "From the flags typed here" : `From the flags of process ${r.source.replace("pid ", "")}`),
+          [...p.rules, ...v.notes].map((x) => h("li", {}, x)))));
   });
   run();
 }

@@ -1,412 +1,358 @@
-// Architecture diagram: a hand-built SVG of the model, data flowing upwards:
-// tokens -> embedding -> [block × N] -> final norm -> output head -> logits.
-// The block shows the selected layer's real tensors as chips (width ∝ log
-// bytes); a placement overlay fills chips amber (GPU) or hatched sand (CPU).
+// The drawing of the model, data going up: tokens, embedding, the layer that is
+// chosen, final norm, output, next token. Every filled shape is a real tensor
+// of the file, wider when it is larger; on the card it is full, on the
+// processor it is light.
 import { store } from "../store.js";
-import { h, hideTip, s, showTip } from "../ui.js";
+import { h, hideTip, s, showTip, sign } from "../ui.js";
 import { bytes, num, shape } from "../format.js";
+import { PLACE } from "./words.js";
 
-const W = 760;
-const RAIL = 120;
-const MX = 190;            // module left edge
-const MW = W - MX - 40;    // module width
+const LEAST = 400;       // under this width the drawing gets smaller instead
+const RAIL = 30;         // the line that crosses all the layers
+const LEFT = 64;         // where the parts of a layer start
+const CHIP = 50;         // height of a tensor with two lines
+const PILL = 30;         // and with one
 const ROLE_LABEL = {
   attn_q: "Q", attn_k: "K", attn_v: "V", attn_qkv: "QKV", attn_output: "O",
   attn_q_a: "Q↓", attn_q_b: "Q↑", attn_kv_a_mqa: "KV↓", attn_kv_b: "KV↑", attn_k_b: "K↑", attn_v_b: "V↑",
   attn_q_norm: "q-norm", attn_k_norm: "k-norm", attn_sinks: "sinks",
   ffn_gate: "gate", ffn_up: "up", ffn_down: "down",
   ffn_gate_inp: "router", exp_probs_b: "bias",
-  ffn_gate_exps: "gate ×E", ffn_up_exps: "up ×E", ffn_down_exps: "down ×E", ffn_gate_up_exps: "gate·up ×E",
+  ffn_gate_exps: "gate", ffn_up_exps: "up", ffn_down_exps: "down", ffn_gate_up_exps: "gate and up",
   ffn_gate_shexp: "gate", ffn_up_shexp: "up", ffn_down_shexp: "down", ffn_gate_inp_shexp: "gate",
 };
 
-export function mount(root) {
-  const svg = s("svg", { role: "img", "aria-label": "Model architecture diagram" });
-  const legend = h("div", { class: "diagram-legend", hidden: true },
-    h("span", {}, h("i", { style: { background: "var(--gpu-place)" } }), "On GPU (VRAM)"),
-    h("span", {}, h("i", { style: { background: "repeating-linear-gradient(135deg, var(--cpu-place) 0 2px, transparent 2px 4px)", outline: "1px solid var(--cpu-place)" } }), "On CPU (RAM)"));
-  const fitBtn = h("button", { class: "btn", title: "Fit to view" }, "Fit");
-  const zin = h("button", { class: "btn", title: "Zoom in", "aria-label": "Zoom in" }, "+");
-  const zout = h("button", { class: "btn", title: "Zoom out", "aria-label": "Zoom out" }, "−");
-  root.append(legend, h("div", { class: "diagram-tools" }, zout, zin, fitBtn), svg);
 
-  let full = { x: 0, y: 0, w: W, h: 800 };
-  let vb = { ...full };
-  let userMoved = false;  // after a zoom or pan, resizes keep the user's view
-  const applyVB = () => svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+const pen = document.createElement("canvas").getContext("2d");
+function wide(text, cls) {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name) => css.getPropertyValue(`--look-${name}`);
+  pen.font = cls === "small" ? `400 ${v("text-small")} ${v("font")}` : `600 ${v("text-body")} ${v("font")}`;
+  return pen.measureText(text).width;
+}
+function cut(text, room) {  // into lines that are not wider than `room`
+  const lines = [""];
+  for (const w of text.split(" ")) {
+    const longer = lines.at(-1) ? `${lines.at(-1)} ${w}` : w;
+    if (lines.at(-1) && wide(longer, "small") > room) lines.push(w); else lines[lines.length - 1] = longer;
+  }
+  return lines;
+}
+
+export function mount(root) {
+  const svg = s("svg", { role: "group", "aria-label": "Drawing of the model" });
+  const legend = h("ul", { class: "kinds" });
+  const size = h("span", { class: "numbers size" });
+  const tool = (name, label, f) => h("button", { class: "look-tool", title: label, "aria-label": label, onclick: f }, sign(name));
+  const view = h("div", { class: "view" }, svg);
+  root.append(h("div", { class: "title-row" }, legend,
+    h("div", { class: "zoom" }, tool("less", "Smaller", () => zoom(0.8)), size, tool("more", "Larger", () => zoom(1.25)),
+      h("button", { class: "look-tab", title: "The whole width again", onclick: () => fit() }, "Fit"))), view);
+
+  // One unit of the drawing is one pixel at 100 %. (x, y) is the corner one sees.
+  let W = LEAST, H = 800, x = 0, y = 0, k = 1, moved = false;
+  const room = () => ({ w: view.clientWidth || LEAST, h: view.clientHeight || 400 });
+  const apply = () => {
+    const r = room();
+    svg.setAttribute("viewBox", `${x} ${y} ${r.w / k} ${r.h / k}`);
+    size.textContent = `${Math.round(100 * k)}\u00a0%`;
+  };
+  const inside = () => {  // half of the window always shows the drawing
+    const v = room().h / k;
+    y = Math.max(-v / 2, Math.min(y, H - v / 2));
+  };
   const fit = () => {
-    const r = svg.getBoundingClientRect();
-    const aspect = r.width && r.height ? r.width / r.height : 1;
-    // fit the width; tall models scroll (drag or wheel) instead of shrinking
-    const w = full.w + 20;
-    const hgt = w / aspect;
-    const y0 = hgt >= full.h ? full.y - (hgt - full.h) / 2 : full.y - 6;
-    vb = { x: full.x - 10, y: y0, w, h: hgt };
-    userMoved = false;
-    applyVB();
+    const r = room();
+    k = Math.min(1, r.w / W);
+    x = 0;
+    y = Math.min(0, (H - r.h / k) / 2);
+    moved = false;
+    apply();
   };
-  const keepView = () => {  // same centre and zoom, new aspect ratio
-    const r = svg.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2;
-    const hgt = vb.w / (r.width / r.height);
-    vb = { x: cx - vb.w / 2, y: cy - hgt / 2, w: vb.w, h: hgt };
-    applyVB();
+  const zoom = (f, px = room().w / 2, py = room().h / 2) => {
+    const to = Math.min(4, Math.max(0.3, k * f));
+    x += px / k - px / to;
+    y += py / k - py / to;
+    k = to;
+    moved = true;
+    apply();
   };
-  const zoom = (f, cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2) => {
-    const w = Math.min(Math.max(vb.w * f, 120), full.w * 4);
-    const k = w / vb.w;
-    vb = { x: cx - (cx - vb.x) * k, y: cy - (cy - vb.y) * k, w, h: vb.h * k };
-    userMoved = true;
-    applyVB();
-  };
-  fitBtn.onclick = fit;
-  zin.onclick = () => zoom(0.8);
-  zout.onclick = () => zoom(1.25);
   svg.addEventListener("wheel", (e) => {
     e.preventDefault();
-    if (!e.ctrlKey && !e.metaKey) {  // plain wheel scrolls, ctrl+wheel zooms
-      vb.y += (e.deltaY / svg.getBoundingClientRect().height) * vb.h;
-      vb.y = Math.max(full.y - vb.h * 0.5, Math.min(vb.y, full.y + full.h - vb.h * 0.5));
-      userMoved = true;
-      applyVB();
-      return;
+    if (!e.ctrlKey && !e.metaKey) {  // the wheel alone scrolls, with Ctrl it zooms
+      y += e.deltaY / k;
+      inside();
+      moved = true;
+      return apply();
     }
     const r = svg.getBoundingClientRect();
-    const cx = vb.x + ((e.clientX - r.left) / r.width) * vb.w;
-    const cy = vb.y + ((e.clientY - r.top) / r.height) * vb.h;
-    zoom(e.deltaY > 0 ? 1.12 : 1 / 1.12, cx, cy);
+    zoom(e.deltaY > 0 ? 1 / 1.12 : 1.12, e.clientX - r.left, e.clientY - r.top);
   }, { passive: false });
   let drag = null;
   svg.addEventListener("pointerdown", (e) => {
-    if (e.target.closest(".chipg")) return;
-    drag = { x: e.clientX, y: e.clientY, vb: { ...vb } };
+    if (e.target.closest(".chip")) return;
+    drag = { px: e.clientX, py: e.clientY, x, y };
     svg.setPointerCapture(e.pointerId);
-    svg.classList.add("panning");
+    svg.classList.add("held");
   });
   svg.addEventListener("pointermove", (e) => {
     if (!drag) return;
-    const r = svg.getBoundingClientRect();
-    vb.x = drag.vb.x - ((e.clientX - drag.x) / r.width) * vb.w;
-    vb.y = drag.vb.y - ((e.clientY - drag.y) / r.height) * vb.h;
-    userMoved = true;
-    applyVB();
+    x = drag.x - (e.clientX - drag.px) / k;
+    y = drag.y - (e.clientY - drag.py) / k;
+    moved = true;
+    apply();
   });
-  svg.addEventListener("pointerup", () => { drag = null; svg.classList.remove("panning"); });
-  new ResizeObserver(() => (userMoved ? keepView() : fit())).observe(root);
+  const drop = () => { drag = null; svg.classList.remove("held"); };
+  svg.addEventListener("pointerup", drop);
+  svg.addEventListener("pointercancel", drop);
 
-  let lastKey = "";
+  let lastPath = null;
   const render = () => {
     const arch = store.get("model");
-    if (!arch) return;
-    const place = store.get("placement");
+    if (!arch || !view.clientWidth) return;
+    const place = store.get("placement")?.placement;
     const L = Math.max(0, Math.min(store.get("layer") ?? 0, arch.layers.length - 1));
     const sel = store.get("selectedTensor");
-    const idx = store.get("tensorIndex") || new Map();
-    const device = place?.placement?.device || null;
-    legend.hidden = !device;
-    const out = draw(arch, L, idx, device, sel, place?.placement?.output_device);
+    const focused = svg.contains(document.activeElement) ? document.activeElement.dataset.name : null;
+    W = Math.max(LEAST, view.clientWidth);
+    const out = draw(arch, L, store.get("tensorIndex") || new Map(), place?.device || null, sel, place?.output_device, W);
     svg.replaceChildren(...out.nodes);
-    full = { x: 0, y: 0, w: W, h: out.height };
-    const key = `${arch.path}`;
-    if (key !== lastKey) { lastKey = key; fit(); } else applyVB();
+    H = out.height;
+    if (focused) svg.querySelector(`.chip[data-name="${CSS.escape(focused)}"]`)?.focus();
+    legend.replaceChildren(...(place ? [h("li", {}, h("i", { class: "w" }), "on the card"), h("li", {}, h("i", { class: "s" }), "on the processor")]
+      : [h("li", { class: "look-muted" }, "Data goes up. Click a part to see its numbers.")]));
+    if (arch.path !== lastPath || !moved) { const keep = arch.path === lastPath ? y : 0; lastPath = arch.path; fit(); if (keep > 0) { y = keep; inside(); apply(); } } else apply();
   };
-  for (const k of ["model", "placement", "layer", "selectedTensor", "tensorIndex"]) store.on(k, render, { immediate: false });
-  render();
+  for (const key of ["model", "placement", "layer", "selectedTensor"]) store.on(key, render, { immediate: false });
+  new ResizeObserver(render).observe(view);
+  document.fonts?.ready.then(render);
 
   svg.addEventListener("mousemove", (e) => {
-    const c = e.target.closest(".chipg");
+    const c = e.target.closest(".chip");
     if (!c) return hideTip();
     const t = (store.get("tensorIndex") || new Map()).get(c.dataset.name);
-    const dev = c.dataset.dev;
-    showTip(e.clientX, e.clientY, [
-      h("div", {}, h("b", {}, c.dataset.name)),
-      t ? h("div", { class: "num" }, `${shape(t.shape)}  ${t.qtype}  ${bytes(t.n_bytes)}`) : "",
-      dev ? h("div", {}, `Placed on ${dev}`) : "",
-      h("div", { class: "faint" }, "Click to inspect the weights"),
-    ]);
+    showTip(e.clientX, e.clientY, [h("div", {}, c.dataset.name),
+      t ? h("div", {}, `${shape(t.shape)}, ${t.qtype}, ${bytes(t.n_bytes)}`) : "",
+      c.dataset.dev ? h("div", {}, PLACE[c.dataset.dev]) : ""]);
   });
   svg.addEventListener("mouseleave", hideTip);
-  svg.addEventListener("click", (e) => {
-    const c = e.target.closest(".chipg");
+  const choose = (e) => {
+    const c = e.target.closest(".chip");
     if (c) store.set("selectedTensor", c.dataset.name);
+    return c;
+  };
+  svg.addEventListener("click", choose);
+  svg.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && choose(e)) e.preventDefault(); });
+  svg.addEventListener("focusin", (e) => {  // what the keyboard reaches must be seen
+    const c = e.target.closest(".chip"), v = room().h / k;
+    if (!c || !c.matches(":focus-visible")) return;
+    const top = Number(c.dataset.y);
+    if (top < y + 8 || top + CHIP > y + v - 8) { y = top - v / 2; inside(); moved = true; apply(); }
   });
 }
 
 // ---------------------------------------------------------------------------
-function draw(arch, L, idx, device, sel, outputDevice = null) {
-  const nodes = [defs()];
+function draw(arch, L, idx, device, sel, outputDevice, W) {
   const layer = arch.layers[L] || { groups: {} };
   const hp = arch.hparams;
-  const groupTensors = (gid) => (layer.groups[gid]?.tensors || []);
-  const sizes = [...idx.values()].map((t) => t.n_bytes).filter((b) => b > 0);
-  const maxB = Math.max(1, ...sizes);
+  const RIGHT = W - 18;
+  const names = (gid) => layer.groups[gid]?.tensors || [];
+  const most = Math.max(1, ...[...idx.values()].map((t) => t.n_bytes));
 
-  const chipW = (name, min = 46, max = 150) => {
+  const text = (x, y, str, cls = "small", anchor = null) => s("text", { class: cls, x, y, "text-anchor": anchor }, str);
+  const wire = (d, cls = "wire") => s("path", { class: cls, d });
+  const nameFor = (gid, role) => names(gid).find((n) => n.includes(`.${role}.`) || n.endsWith(`.${role}`));
+
+  // A tensor: { w, h, at(x, y) }. Its width grows with the logarithm of its size.
+  const chip = (name, label, { max = 156, dev = null, flat = false } = {}) => {
     const t = idx.get(name);
-    if (!t) return min;
-    const f = Math.log2(1 + t.n_bytes) / Math.log2(1 + maxB);
-    return Math.round(min + (max - min) * f * f);
+    const size = t ? `${t.qtype} ${bytes(t.n_bytes)}` : "";
+    const f = t ? Math.log2(1 + t.n_bytes) / Math.log2(1 + most) : 0;
+    const least = Math.ceil(flat ? wide(label) : Math.max(wide(label), wide(size, "small"))) + 22;
+    const w = flat ? least : Math.max(least, Math.round(84 + (max - 84) * f * f));
+    const hgt = flat ? PILL : CHIP;
+    const where = dev || device?.[name] || null;
+    return { least, w, h: hgt, at: (x, y, w) => s("g", { class: `chip${sel === name ? " on" : ""}`, "data-name": name, "data-dev": where, "data-y": Math.round(y),
+      tabindex: 0, role: "button", "aria-label": [label, size, where && PLACE[where]].filter(Boolean).join(", "), "aria-pressed": String(sel === name) },
+    s("rect", { x, y, width: w, height: hgt, rx: 7 }),
+    s("text", { class: "label", x: x + 11, y: y + 20 }, label),
+    flat ? "" : s("text", { class: "small", x: x + 11, y: y + 39 }, size)) };
   };
-  const chip = (name, label, x, y, w, hgt = 34, devOverride = null) => {
-    const t = idx.get(name);
-    const dev = devOverride || (device ? device[name] : null);
-    const g = s("g", { class: `chipg${sel === name ? " selected" : ""}`, "data-name": name, "data-dev": dev, tabindex: 0 },
-      s("rect", { class: "body", x, y, width: w, height: hgt, rx: 5 }),
-      s("text", { x: x + 8, y: y + 15 }, label),
-      t ? s("text", { class: "q", x: x + 8, y: y + hgt - 7 }, `${t.qtype} ${bytes(t.n_bytes, 1)}`) : "");
-    return g;
-  };
-  const pill = (label, x, y, name) => {
-    const w = Math.max(70, label.length * 7 + 18);
-    const g = s("g", { class: `d-pill chipg${sel === name ? " selected" : ""}`, "data-name": name || "", "data-dev": device && name ? device[name] : null },
-      s("rect", { class: "body", x, y: y - 11, width: w, height: 22, rx: 11 }),
-      s("text", { x: x + w / 2, y: y + 4, "text-anchor": "middle" }, label));
-    return { g, w };
-  };
-  const junction = (y) => s("g", { class: "d-junction" }, s("circle", { cx: RAIL, cy: y, r: 9 }),
-    s("path", { d: `M${RAIL - 4.5} ${y}h9M${RAIL} ${y - 4.5}v9` }));
-  const wire = (d, cls = "d-wire") => s("path", { class: cls, d });
-  const text = (x, y, str, cls = "d-label", anchor = "start") => s("text", { class: cls, x, y, "text-anchor": anchor }, str);
-  const nameFor = (gid, role) => groupTensors(gid).find((n) => n.includes(`.${role}.`) || n.endsWith(`.${role}`));
-
-  // Layout is computed top (logits) to bottom (tokens).
-  let y = 28;
-  const top = [];
-  top.push(text(RAIL, y, `Next-token logits over ${num(hp.vocab)} tokens`, "d-strong", "middle"));
-  y += 22;
-  top.push(wire(`M${RAIL} ${y + 18}V${y}`), s("path", { class: "d-wire", d: `M${RAIL - 4} ${y + 6}L${RAIL} ${y}L${RAIL + 4} ${y + 6}` }));
-  y += 22;
-  const headOut = arch.head.find((x) => x.id === "output");
-  if (headOut) {
-    const n = headOut.tensors[0];
-    const w = chipW(n, 120, 260);
-    top.push(chip(n, headOut.tied ? "Output head (tied to embedding)" : "Output head", RAIL - w / 2, y, w, 38,
-      headOut.tied && device ? outputDevice : null));
-    top.push(text(RAIL + w / 2 + 10, y + 24, headOut.tied ? "reuses token_embd" : "d_model → vocab", "d-label"));
-    y += 38;
-  }
-  y += 24;
-  const headNorm = arch.head.find((x) => x.id === "output_norm");
-  if (headNorm) {
-    const p = pill("Final norm", RAIL - 45, y, headNorm.tensors[0]);
-    top.push(p.g);
-    y += 30;
-  }
-  const railTop = y - 30;
-  y += 20;
-
-  // -- block frame -----------------------------------------------------------
-  const block = [];
-  if (!arch.layers.length) {
-    // projector / adapter files have no repeating blocks
-    block.push(s("rect", { class: "d-frame", x: 30, y, width: W - 50, height: 60, rx: 16 }),
-      text(48, y + 35, "No repeating layers in this file (for example a multimodal projector)", "d-label"));
-    y += 86;
-  } else {
-  const frameTop = y;
-  y += 46;
-  const present = (gid) => (layer.groups[gid]?.tensors || []).length > 0;
-  const seqTop = ["ffn_post_norm", "moe", "ffn_norm", "attn_post_norm", "mixer", "attn_norm"];
-  const junctions = [];
-  for (const step of seqTop) {
-    if (step === "moe") {
-      junctions.push(y); y += 26;
-      const isMoe = present("moe_experts");
-      const m = isMoe ? moeModule() : present("ffn") ? ffnModule() : null;
-      if (m) { block.push(...m.draw(y)); m.y = y; y += m.height + 18; block.push(wire(`M${MX + 40} ${m.y}V${junctions.at(-1)}H${RAIL + 9}`)); }
-    } else if (step === "mixer") {
-      junctions.push(y); y += 26;
-      const m = layer.mixer === "ssm"
-        ? genericModule(["attention", "ssm"], present("attention") ? "Linear attention (state-space)" : "State-space mixer",
-          "fixed-size recurrent state instead of a KV cache")
-        : present("attention") ? attnModule() : null;
-      if (m) { block.push(...m.draw(y)); m.y = y; y += m.height + 18; block.push(wire(`M${MX + 40} ${m.y}V${junctions.at(-1)}H${RAIL + 9}`)); }
-    } else if (present(step)) {
-      const name = groupTensors(step)[0];
-      const label = { attn_norm: arch.block.groups.find((g) => g.id === "attn_norm")?.label || "Norm",
-        ffn_norm: arch.block.groups.find((g) => g.id === "ffn_norm")?.label || "Norm",
-        attn_post_norm: "Post-attention norm", ffn_post_norm: "Post-FFN norm" }[step];
-      const p = pill(label, MX, y, name);
-      block.push(p.g, wire(`M${RAIL} ${y}H${MX}`));
-      // wire from pill up into the module above
-      block.push(wire(`M${MX + 40} ${y - 11}V${y - 18}`));
-      y += 40;
-    }
-  }
-  if (present("other")) {
-    const m = genericModule("other", "Other tensors in this layer", "");
-    block.push(...m.draw(y)); y += m.height + 18;
-  }
-  const frameBottom = y + 6;
-  block.unshift(s("rect", { class: "d-frame", x: 30, y: frameTop, width: W - 50, height: frameBottom - frameTop, rx: 16 }));
-  block.push(text(48, frameTop + 26, `Transformer block`, "d-strong"));
-  block.push(text(W - 40, frameTop + 26, `layer ${L} of ${arch.layers.length}, repeated × ${arch.layers.length}`, "d-label", "end"));
-  if (arch.block.hybrid) block.push(text(48, frameTop + 42, `hybrid model: this layer mixes with ${layer.mixer}`, "d-module-sub"));
-  for (const jy of junctions) block.push(junction(jy));
-  y = frameBottom + 26;
-  }
-
-  // -- stem ----------------------------------------------------------------
-  const stem = [];
-  const emb = arch.stem.find((x) => x.id === "token_embd");
-  if (emb) {
-    const n = emb.tensors[0];
-    const w = chipW(n, 120, 260);
-    stem.push(chip(n, "Token embedding", RAIL - w / 2, y, w, 38));
-    stem.push(text(RAIL + w / 2 + 10, y + 24, `${num(hp.vocab)} tokens → ${num(hp.n_embd)} dims`, "d-label"));
-    y += 38;
-  }
-  const railBottom = y - 38;
-  y += 30;
-  stem.push(text(RAIL, y, "Input tokens", "d-strong", "middle"));
-  y += 14;
-
-  const rail = [wire(`M${RAIL} ${railBottom}V${railTop + 11}`, "d-rail")];
-  // frame first, then the residual rail, then everything sitting on top of it
-  return { nodes: [...nodes, block[0], ...rail, ...block.slice(1), ...top, ...stem], height: y + 10 };
-
-  // ---- module builders (closures over layer/hp) --------------------------
-  function frame(yy, hgt, title, sub) {
-    return [s("rect", { class: "d-module", x: MX, y: yy, width: MW, height: hgt, rx: 10 }),
-      text(MX + 14, yy + 20, title, "d-module-title"), sub ? text(MX + 14, yy + 35, sub, "d-module-sub") : ""];
-  }
-  function rowOfChips(names, labels, x0, yy, gap = 10) {
-    const out = [];
+  const put = (c, x, y) => c.at(x, y, c.w);
+  // Chips side by side: narrower when there is no room, then on more lines.
+  const line = (all, x0, x1, gap = 8) => {
+    const sum = (key) => all.reduce((a, c) => a + c[key], 0);
+    const room = x1 - x0 - (all.length - 1) * gap;
+    const f = sum("w") > room ? Math.max(0, (room - sum("least")) / Math.max(1, sum("w") - sum("least"))) : 1;
+    const chips = all.map((c) => ({ ...c, w: Math.floor(c.least + (c.w - c.least) * f) }));
+    const rows = [[]];
     let x = x0;
-    names.forEach((n, i) => {
-      if (!n) return;
-      const w = chipW(n);
-      out.push(chip(n, labels[i], x, yy, w));
-      out.push({ x, w, n });
-      x += w + gap;
-    });
-    return out;
-  }
-  function attnModule() {
-    const roles = ["attn_q", "attn_k", "attn_v", "attn_qkv", "attn_q_a", "attn_q_b", "attn_kv_a_mqa", "attn_kv_b"]
-      .filter((r) => nameFor("attention", r));
+    for (const c of chips) {
+      if (x > x0 && x + c.w > x1) { rows.push([]); x = x0; }
+      rows.at(-1).push({ ...c, x });
+      x += c.w + gap;
+    }
+    return { h: rows.length * (CHIP + gap) - gap, rows,
+      at: (y) => rows.flatMap((r, i) => r.map((c) => put(c, c.x, y + i * (CHIP + gap)))) };
+  };
+  const title = (x, y, name, sub, room) => {
+    const lines = sub ? cut(sub, room) : [];
+    return { h: 20 + lines.length * 18, nodes: [text(x, y + 15, name, "strong"), ...lines.map((l, i) => text(x, y + 34 + i * 18, l))] };
+  };
+  const X = LEFT + 14, X1 = RIGHT - 14;  // inside a part
+
+  // Each part returns { h, nodes(y) }: a quiet surface with its tensors on it.
+  const surface = (y, hgt) => s("rect", { class: "part", x: LEFT, y, width: RIGHT - LEFT, height: hgt, rx: 10 });
+
+  function attention() {
+    const roles = ["attn_q", "attn_k", "attn_v", "attn_qkv", "attn_q_a", "attn_q_b", "attn_kv_a_mqa", "attn_kv_b", "attn_k_b", "attn_v_b", "attn_q_norm", "attn_k_norm"];
+    const chips = roles.map((r) => [r, nameFor("attention", r)]).filter(([, n]) => n).map(([r, n]) => chip(n, ROLE_LABEL[r]));
+    const tops = ["attn_sinks", "attn_output"].map((r) => [r, nameFor("attention", r)]).filter(([, n]) => n).map(([r, n]) => chip(n, r === "attn_output" ? "O" : "sinks"));
+    const topW = tops.reduce((a, c) => a + c.w + 8, 0);
     const nH = hp.n_head || 0, nKV = hp.n_head_kv || nH;
-    const sub = nH ? `${nH} query heads, ${nKV} KV heads, head dim ${hp.head_dim}` + (nKV && nH / nKV > 1 ? `, grouped-query ${nH / nKV}:1` : "") : "";
-    const height = 214;
-    return { height, draw(yy) {
-      const out = frame(yy, height, "Self-attention", sub);
-      const chipsY = yy + height - 46;
-      const placed = rowOfChips(roles.map((r) => nameFor("attention", r)), roles.map((r) => ROLE_LABEL[r] || r), MX + 14, chipsY);
-      const chips = placed.filter((p) => p instanceof Element);
-      const boxes = placed.filter((p) => !(p instanceof Element));
-      // heads strip
-      const hy = yy + 92, hx0 = MX + 14, hw = MW - 28;
-      const drawn = Math.min(nH, 64);
-      const bw = drawn ? Math.min(22, (hw - drawn * 2) / drawn) : 0;
-      const groupSize = nKV ? nH / nKV : 1;
-      for (let i = 0; i < drawn; i++) {
-        const head = Math.floor((i * nH) / drawn);
-        const kv = Math.floor(head / groupSize);
-        out.push(s("rect", { class: `d-head${kv % 2 ? "" : " kv0"}`, x: hx0 + i * (bw + 2) + Math.floor(head / groupSize) * 4, y: hy, width: bw, height: 26, rx: 2 }));
-      }
-      out.push(text(hx0, hy - 8, nH > drawn ? `attention heads (${drawn} of ${nH} drawn), shaded by shared KV head` : "attention heads, shaded by shared KV head", "d-module-sub"));
-      for (const b of boxes) out.push(wire(`M${b.x + b.w / 2} ${chipsY}V${hy + 30}`, "d-wire thin"));
-      // q/k norms
-      const qn = ["attn_q_norm", "attn_k_norm"].map((r) => nameFor("attention", r)).filter(Boolean);
-      let nx = MX + MW - 14;
-      for (const n of qn.reverse()) {
-        const w = 62; nx -= w;
-        out.push(chip(n, ROLE_LABEL[n.split(".")[2]] || "norm", nx, chipsY, w));
-        nx -= 8;
-      }
-      // output projection at top right
-      const o = nameFor("attention", "attn_output");
-      if (o) {
-        const w = chipW(o);
-        out.push(chip(o, "O", MX + MW - 14 - w, yy + 12, w));
-        out.push(wire(`M${MX + MW - 14 - w / 2} ${yy + 46}V${hy}`, "d-wire thin"));
-      }
-      const sinks = nameFor("attention", "attn_sinks");
-      if (sinks) out.push(chip(sinks, "sinks", MX + MW - 170, yy + 12, 56));
-      return [...out, ...chips];
+    const sub = !nH ? "" : nKV < nH ? `${nH} query heads share ${nKV} key and value heads, ${hp.head_dim} wide` : `${nH} heads, ${hp.head_dim} wide`;
+    const drawn = Math.min(nH, 64), share = nKV ? nH / nKV : 1;
+    const group = (i) => Math.floor(Math.floor((i * nH) / drawn) / share);
+    const groups = drawn ? group(drawn - 1) + 1 : 0;
+    const extra = share > 1 ? Math.min(5, 80 / groups) : 0;
+    const bw = drawn ? Math.min(18, (X1 - X - (groups - 1) * extra) / drawn - 2) : 0;
+    const row = line(chips, X, X1);
+    const head = title(X, 12, "Attention", sub, X1 - X - topW - 12);
+    const yHeads = Math.max(head.h + 12, CHIP + 12) + 16;
+    const note = !drawn ? "" : [nH > drawn ? `${drawn} of the ${nH} heads are drawn.` : "", share > 1 ? "A group shares one key and value head." : ""].filter(Boolean).join(" ");
+    const yChips = yHeads + (drawn ? 24 + (note ? 24 : 8) : 0) + 14;
+    return { h: yChips + row.h + 14, nodes: (y) => {
+      const out = [surface(y, yChips + row.h + 14), ...title(X, y + 12, "Attention", sub, X1 - X - topW - 12).nodes];
+      let x = X1;
+      const o = tops.at(-1);
+      if (o && drawn) out.push(wire(`M${X1 - o.w / 2} ${y + yHeads - 4}V${y + 12 + CHIP}`, "wire thin"));
+      if (drawn) for (const c of row.rows[0]) out.push(wire(`M${c.x + c.w / 2} ${y + yChips}V${y + yHeads + (note ? 46 : 28)}`, "wire thin"));
+      for (const c of [...tops].reverse()) { x -= c.w; out.push(put(c, x, y + 12)); x -= 8; }
+      for (let i = 0; i < drawn; i++) out.push(s("rect", { class: "head", x: X + i * (bw + 2) + group(i) * extra, y: y + yHeads, width: bw, height: 24, rx: 2 }));
+      if (note) out.push(text(X, y + yHeads + 41, note));
+      return [...out, ...row.at(y + yChips)];
     } };
   }
-  function ffnModule() {
+
+  function feedForward() {
     const gate = nameFor("ffn", "ffn_gate"), up = nameFor("ffn", "ffn_up"), down = nameFor("ffn", "ffn_down");
-    const label = gate ? "SwiGLU feed-forward" : "Feed-forward (MLP)";
-    const sub = hp.n_ff ? `${num(hp.n_embd)} → ${num(hp.n_ff)} → ${num(hp.n_embd)}` : "";
-    const height = 178;
-    return { height, draw(yy) {
-      const out = frame(yy, height, label, sub);
-      const cy = yy + height - 46;
-      const placed = rowOfChips([gate, up].filter(Boolean), gate ? ["gate", "up"] : ["up"], MX + 14, cy);
-      const boxes = placed.filter((p) => !(p instanceof Element));
-      const nodeX = MX + 14 + (boxes.length ? (boxes.at(-1).x + boxes.at(-1).w - MX - 14) / 2 : 40);
-      const nodeY = yy + 84;
-      for (const b of boxes) out.push(wire(`M${b.x + b.w / 2} ${cy}L${nodeX} ${nodeY + 10}`, "d-wire thin"));
-      out.push(s("circle", { cx: nodeX, cy: nodeY, r: 10, class: "d-module", style: "fill: var(--panel-3)" }));
-      out.push(text(nodeX, nodeY + 4, gate ? "⊙" : "σ", "d-strong", "middle"));
-      out.push(text(nodeX + 18, nodeY + 4, gate ? "SiLU(gate) × up" : "activation", "d-module-sub"));
-      if (down) {
-        const w = chipW(down);
-        out.push(chip(down, "down", MX + MW - 14 - w, yy + 12, w));
-        out.push(wire(`M${nodeX} ${nodeY - 10}V${yy + 29}H${MX + MW - 14 - w}`, "d-wire thin"));
-      }
-      return [...out, ...placed.filter((p) => p instanceof Element)];
+    const row = line([gate && chip(gate, "gate"), up && chip(up, "up")].filter(Boolean), X, X1);
+    const d = down && chip(down, "down");
+    const sub = hp.n_ff ? `${num(hp.n_embd)} to ${num(hp.n_ff)}, and back` : "";
+    const name = gate ? "Feed-forward, SwiGLU" : "Feed-forward";
+    const hgt = 12 + CHIP + 18 + 22 + 18 + row.h + 14;
+    return { h: hgt, nodes: (y) => {
+      const out = [surface(y, hgt), ...title(X, y + 12, name, sub, X1 - X - (d ? d.w + 12 : 0)).nodes];
+      const first = row.rows[0], yRow = y + hgt - 14 - row.h, cy = y + 12 + CHIP + 18 + 11;
+      const cx = first?.length ? (first[0].x + first.at(-1).x + first.at(-1).w) / 2 : X + 40;
+      for (const c of first || []) out.push(wire(`M${c.x + c.w / 2} ${yRow}V${cy}H${cx}`, "wire thin"));
+      if (d) { out.push(wire(`M${cx} ${cy}H${X1 - d.w / 2}V${y + 12 + CHIP}`, "wire thin"), put(d, X1 - d.w, y + 12)); }
+      out.push(s("circle", { class: "node", cx, cy, r: 11 }), wire(gate ? `M${cx - 4} ${cy - 4}l8 8M${cx + 4} ${cy - 4}l-8 8` : `M${cx - 5} ${cy + 3}h4l5 -7`, "inside"));
+      out.push(text(cx + 18, cy - 5, gate ? "SiLU(gate) × up" : "activation"));
+      return [...out, ...row.at(yRow)];
     } };
   }
-  function moeModule() {
+
+  function experts() {
     const E = hp.n_expert || 0, K = hp.n_expert_used || 0;
     const router = nameFor("moe_router", "ffn_gate_inp");
-    const exps = ["ffn_gate_exps", "ffn_up_exps", "ffn_gate_up_exps", "ffn_down_exps"].map((r) => nameFor("moe_experts", r)).filter(Boolean);
-    const shared = ["ffn_gate_shexp", "ffn_up_shexp", "ffn_down_shexp"].map((r) => nameFor("moe_shared", r)).filter(Boolean);
-    const cols = Math.min(32, Math.max(8, Math.ceil(Math.sqrt(E * 3))));
-    const rows = Math.ceil(E / cols);
-    const cell = Math.min(14, (MW - 200) / cols - 2);
-    const gridH = rows * (cell + 2);
-    const height = 120 + gridH + 50;
-    return { height, draw(yy) {
-      const out = frame(yy, height, "Mixture of experts", `${E} experts, ${K} active per token${shared.length ? ", plus a shared expert" : ""}`);
-      const gx = MX + 120, gy = yy + 56;
+    const each = ["ffn_gate_exps", "ffn_up_exps", "ffn_gate_up_exps", "ffn_down_exps"].map((r) => [r, nameFor("moe_experts", r)]).filter(([, n]) => n).map(([r, n]) => chip(n, ROLE_LABEL[r]));
+    const shared = ["ffn_gate_shexp", "ffn_up_shexp", "ffn_down_shexp"].map((r) => [r, nameFor("moe_shared", r)]).filter(([, n]) => n).map(([r, n]) => chip(n, ROLE_LABEL[r]));
+    const r = router && chip(router, "router");
+    const gx = X + (r ? r.w + 28 : 0), room = X1 - gx;
+    const cols = Math.max(1, Math.min(32, E, Math.floor(room / 11), Math.max(8, Math.ceil(Math.sqrt(E * 4))))), rows = Math.ceil(E / cols);
+    const cell = Math.min(16, room / cols - 3), gridH = rows * (cell + 3) - 3;
+    const row = line(each, X, X1), also = line(shared, X, X1);
+    const head = title(X, 12, "Experts", `${E} experts, ${K} of them for each token${shared.length ? ", and one for all" : ""}`, X1 - X);
+    const yGrid = 12 + head.h + 12, note = cut(`The router sends a token to ${K} of them, for example these.`, room);
+    const yEach = yGrid + Math.max(gridH + 6 + note.length * 18, r ? CHIP : 0) + 32;
+    const yShared = yEach + row.h + 32;
+    const hgt = (shared.length ? yShared + also.h : yEach + row.h) + 14;
+    return { h: hgt, nodes: (y) => {
+      const out = [surface(y, hgt), ...title(X, y + 12, "Experts", `${E} experts, ${K} of them for each token${shared.length ? ", and one for all" : ""}`, X1 - X).nodes];
+      const step = Math.max(1, Math.floor(E / (K || 1)));
       for (let i = 0; i < E; i++) {
-        const r = Math.floor(i / cols), c = i % cols;
-        // illustrative top-k: spread the active experts across the grid
-        const active = K && i % Math.max(1, Math.floor(E / K)) === 0 && Math.floor(i / Math.max(1, Math.floor(E / K))) < K;
-        out.push(s("rect", { class: `d-expert${active ? " topk" : ""}`, x: gx + c * (cell + 2), y: gy + r * (cell + 2), width: cell, height: cell, rx: 2 }));
+        // the active ones are only an example: spread over the grid
+        const used = K && (i + (i / step | 0) * 5) % step === (step >> 1) && Math.floor(i / step) < K;
+        out.push(s("rect", { class: `expert${used ? " used" : ""}`, x: gx + (i % cols) * (cell + 3), y: y + yGrid + Math.floor(i / cols) * (cell + 3), width: cell, height: cell, rx: 2 }));
       }
-      out.push(text(gx, gy + gridH + 14, `filled: the ${K} experts a token is routed to (illustrative)`, "d-module-sub"));
-      if (router) {
-        out.push(chip(router, "router", MX + 14, gy, 90));
-        out.push(wire(`M${MX + 104} ${gy + 17}H${gx - 4}`, "d-wire thin"));
-      }
-      const placed = rowOfChips(exps, exps.map((n) => ROLE_LABEL[n.split(".")[2]] || n), MX + 14, yy + height - 46);
-      out.push(text(MX + 14, yy + height - 52, "stacked expert weights", "d-module-sub"));
-      let sx = MX + MW - 14;
-      for (const n of [...shared].reverse()) {
-        const w = chipW(n, 46, 90); sx -= w;
-        out.push(chip(n, ROLE_LABEL[n.split(".")[2]] || "shared", sx, gy, w)); sx -= 8;
-      }
-      if (shared.length) out.push(text(MX + MW - 14, gy - 6, "shared expert", "d-module-sub", "end"));
-      return [...out, ...placed.filter((p) => p instanceof Element)];
-    } };
-  }
-  function genericModule(gids, title, sub) {
-    const names = [].concat(gids).flatMap((g) => groupTensors(g));
-    const perRow = 5;
-    const rowsN = Math.max(1, Math.ceil(names.length / perRow));
-    const height = 52 + rowsN * 44;
-    return { height, draw(yy) {
-      const out = frame(yy, height, title, sub);
-      names.forEach((n, i) => {
-        const r = Math.floor(i / perRow), c = i % perRow;
-        const w = (MW - 28 - (perRow - 1) * 8) / perRow;
-        const role = n.replace(/^blk\.\d+\./, "").replace(/\.(weight|bias)$/, "");
-        out.push(chip(n, role.length > 14 ? role.slice(0, 13) + "…" : role, MX + 14 + c * (w + 8), yy + 46 + r * 44, w));
-      });
+      note.forEach((l, i) => out.push(text(gx, y + yGrid + gridH + 20 + i * 18, l)));
+      if (r) out.push(wire(`M${X + r.w} ${y + yGrid + CHIP / 2}H${gx - 7}m-5 -5l5 5l-5 5`, "wire thin"), put(r, X, y + yGrid));
+      out.push(text(X, y + yEach - 9, "The weights of all the experts together"), ...row.at(y + yEach));
+      if (shared.length) out.push(text(X, y + yShared - 9, "The expert that sees every token"), ...also.at(y + yShared));
       return out;
     } };
   }
-}
 
-function defs() {
-  return s("defs", {},
-    s("pattern", { id: "hatch-cpu", width: 6, height: 6, patternUnits: "userSpaceOnUse", patternTransform: "rotate(45)" },
-      s("rect", { width: 6, height: 6, fill: "var(--panel-2)" }),
-      s("line", { x1: 0, y1: 0, x2: 0, y2: 6, stroke: "var(--cpu-place)", "stroke-width": 2.2, "stroke-opacity": 0.55 })));
+  function plain(gids, name, sub) {
+    const row = line(gids.flatMap(names).map((n) => chip(n, n.replace(/^blk\.\d+\./, "").replace(/\.weight$/, ""), { max: 130 })), X, X1);
+    const head = title(X, 12, name, sub, X1 - X);
+    const hgt = 12 + head.h + 12 + row.h + 14;
+    return { h: hgt, nodes: (y) => [surface(y, hgt), ...title(X, y + 12, name, sub, X1 - X).nodes, ...row.at(y + 12 + head.h + 12)] };
+  }
+
+  // From top (the next token) to bottom (the words that came in).
+  const under = [], over = [];
+  let y = 0;
+  over.push(text(2, y + 15, hp.vocab ? `The next token, among ${num(hp.vocab)}` : "The next token", "strong"));
+  y += 24;
+  const railTop = y;
+  y += 20;
+  const out = arch.head.find((x) => x.id === "output");
+  if (out?.tensors.length) {
+    const c = chip(out.tensors[0], "Output head", { max: 220, dev: out.tied && device ? outputDevice : null });
+    over.push(put(c, 2, y), ...cut(out.tied ? "the embedding, used a second time" : "one score for each token", W - c.w - 20).map((l, i) => text(c.w + 14, y + 21 + i * 18, l)));
+    y += c.h + 14;
+  }
+  const norm = arch.head.find((x) => x.id === "output_norm");
+  if (norm) { const c = chip(norm.tensors[0], "Final norm", { flat: true }); over.push(put(c, 2, y)); y += c.h + 14; }
+  y += 6;
+
+  if (!arch.layers.length) {
+    over.push(...cut("This file has no layers that repeat (it may be a part for images or sound). Its tensors are in the list.", W - LEFT - 10).map((l, i) => text(LEFT, y + 14 + i * 18, l)));
+    y += 60;
+  } else {
+    const top = y;
+    const n = arch.layers.length;
+    const again = arch.block.hybrid ? `the ${n} layers are not all alike` : `there are ${n} like this one`;
+    over.push(text(LEFT, y + 27, `Layer ${layer.index}`, "strong"));
+    if (wide(`Layer ${layer.index}`) + wide(again, "small") + 30 < RIGHT - LEFT) over.push(text(RIGHT, y + 27, again, "small", "end"));
+    y += 44;
+    const cx = LEFT + 26;
+    const has = (gid) => names(gid).length > 0;
+    const label = (gid, name) => arch.block.groups.find((g) => g.id === gid)?.label || name;
+    // one turn: out of the line, through a norm and the part, and added back to it
+    const turn = (part, before, after) => {
+      if (!part && !before && !after) return;
+      const plus = y + 10;
+      y = plus + 22;
+      const wires = [];
+      if (after) { const c = chip(names(after)[0], label(after, "Norm"), { flat: true }); over.push(put(c, LEFT, y)); y += PILL; wires.push(y); y += 14; }
+      if (part) { over.push(...part.nodes(y)); y += part.h; }
+      if (before) { if (part) { wires.push(y); y += 14; } const c = chip(names(before)[0], label(before, "Norm"), { flat: true }); over.push(put(c, LEFT, y)); y += PILL; }
+      const from = y + 14;
+      under.push(wire(`M${RAIL} ${from}H${cx - 7}q7 0 7 -7V${y}`), wire(`M${cx} ${plus + 22}V${plus + 7}q0 -7 -7 -7H${RAIL + 10}`), ...wires.map((w) => wire(`M${cx} ${w}v14`)));
+      over.push(s("circle", { class: "node", cx: RAIL, cy: plus, r: 10 }), wire(`M${RAIL - 4.5} ${plus}h9M${RAIL} ${plus - 4.5}v9`, "inside"));
+      y = from + 16;
+    };
+    turn(has("moe_experts") ? experts() : has("ffn") ? feedForward() : null, has("ffn_norm") && "ffn_norm", has("ffn_post_norm") && "ffn_post_norm");
+    turn(layer.mixer === "ssm" ? plain(["attention", "ssm"], has("attention") ? "Linear attention, state space" : "State space", "It keeps a memory of fixed size: no conversation to store.")
+      : has("attention") ? attention() : null, has("attn_norm") && "attn_norm", has("attn_post_norm") && "attn_post_norm");
+    if (has("other")) { const p = plain(["other"], "Other tensors of this layer", ""); over.push(...p.nodes(y)); y += p.h + 16; }
+    under.unshift(s("rect", { class: "frame", x: 1, y: top, width: W - 2, height: y - top, rx: 12 }));
+    y += 20;
+  }
+
+  const emb = arch.stem.find((x) => x.id === "token_embd");
+  let railBottom = y;
+  if (emb) {
+    const c = chip(emb.tensors[0], "Embedding", { max: 220 });
+    over.push(put(c, 2, y), ...cut(`each token becomes ${num(hp.n_embd)} numbers`, W - c.w - 20).map((l, i) => text(c.w + 14, y + 21 + i * 18, l)));
+    y += c.h;
+    railBottom = y + 22;
+    y += 24;
+  }
+  over.push(text(2, y + 16, "The words of the conversation", "strong"));
+  under.push(wire(`M${RAIL} ${railBottom}V${railTop + 2}m-6 7l6 -7l6 7`, "rail"));
+  return { nodes: [...under, ...over], height: y + 28 };
 }

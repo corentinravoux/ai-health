@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<defs>
+<linearGradient id="ai-health-tile" x2="0" y2="1"><stop offset="0" stop-color="#252C30"/><stop offset="1" stop-color="#191E21"/></linearGradient>
+<linearGradient id="ai-health-edge" x2="0" y2="1"><stop offset="0" stop-color="#FFF" stop-opacity=".10"/><stop offset="1" stop-color="#FFF" stop-opacity=".03"/></linearGradient>
+</defs>
+<path d="M128 0C190.7 0 221.5 -1.4 239.4 16.6C257.4 34.5 256 65.3 256 128C256 190.7 257.4 221.5 239.4 239.4C221.5 257.4 190.7 256 128 256C65.3 256 34.5 257.4 16.6 239.4C-1.4 221.5 0 190.7 0 128C0 65.3 -1.4 34.5 16.6 16.6C34.5 -1.4 65.3 0 128 0Z" fill="url(#ai-health-tile)"/>
+<path d="M128 0C190.7 0 221.5 -1.4 239.4 16.6C257.4 34.5 256 65.3 256 128C256 190.7 257.4 221.5 239.4 239.4C221.5 257.4 190.7 256 128 256C65.3 256 34.5 257.4 16.6 239.4C-1.4 221.5 0 190.7 0 128C0 65.3 -1.4 34.5 16.6 16.6C34.5 -1.4 65.3 0 128 0Z" transform="translate(1.25 1.25) scale(.99023)" fill="none" stroke="url(#ai-health-edge)" stroke-width="2.5"/>
+<g fill="none" stroke="#F4F6F7" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+<path d="M72 103V98a26 26 0 0 1 26-26H158a26 26 0 0 1 26 26V103M72 153V158a26 26 0 0 0 26 26H158a26 26 0 0 0 26-26V153"/>
+<path stroke="#AADA65" d="M50 128H100L115 103 141 153 156 128H206"/>
+</g></svg>

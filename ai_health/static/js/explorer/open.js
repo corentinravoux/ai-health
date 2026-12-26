@@ -1,39 +1,41 @@
-// Explorer start screen: pick a GGUF (native dialog, drop, path, recent, found).
+// No model is open: give a GGUF file (path, system dialog, drop, recent, found).
 import { api } from "../api.js";
 import { h } from "../ui.js";
 import { basename, bytes } from "../format.js";
 
 export function mount(root, { onOpen }) {
-  const input = h("input", { type: "text", placeholder: "/home/you/models/model.gguf", "aria-label": "Path to a .gguf file", spellcheck: "false" });
-  const status = h("div", { class: "loading", hidden: true });
-  const recent = h("ul");
-  const found = h("ul");
-  const pickBtn = h("button", { class: "btn", hidden: true }, "Choose file…");
-  const openBtn = h("button", { class: "btn primary" }, "Open");
-  const drop = h("div", { class: "drop" },
-    h("div", { class: "drop-row" }, input, openBtn, pickBtn),
-    h("div", { class: "hint" }, "Drop a .gguf file here in the desktop window, or paste its path. Only the header is read; weights load one tensor at a time when you inspect them."));
-  root.append(h("div", { class: "ex-open" },
-    h("h1", {}, "Explore a model"),
-    h("p", {}, "See the architecture of a GGUF model as a diagram, inspect every weight tensor, and check which layers your llama-server flags put on the GPU."),
-    drop, status,
+  const input = h("input", { class: "look-field", type: "text", placeholder: "/home/you/models/model.gguf", "aria-label": "Path of a .gguf file", spellcheck: "false" });
+  const status = h("p", { class: "status", role: "status", hidden: true });
+  const recent = h("div");
+  const found = h("div");
+  const pickBtn = h("button", { class: "look-button", hidden: true }, "Choose a file…");
+  const openBtn = h("button", { class: "look-button main" }, "Open");
+  root.append(
+    h("header", { class: "look-head" }, h("h1", { class: "look-title" }, "Which model?")),
+    h("p", { class: "lead" }, "See how a model is built, look at the numbers in each of its tensors, and learn what fits on the graphics card."),
+    h("div", { class: "row" }, input, openBtn, pickBtn),
+    h("p", { class: "look-muted" }, "Or drop a .gguf file on this page. Only its first part is read; the numbers come one tensor at a time, when you ask for them."),
+    status,
     h("div", { class: "files" },
-      h("div", {}, h("h2", {}, "Recent"), recent),
-      h("div", {}, h("h2", {}, "Found on this PC"), found))));
+      h("section", {}, h("h2", { class: "look-section" }, "Recent"), recent),
+      h("section", {}, h("h2", { class: "look-section" }, "Found on this computer"), found)));
 
+  const say = (...what) => { status.hidden = false; status.replaceChildren(...what); };
   const go = async (path) => {
     if (!path) return;
-    status.hidden = false;
-    status.replaceChildren(h("span", { class: "spinner" }), `Reading ${basename(path)}…`);
+    say(h("span", { class: "look-muted" }, `Reading ${basename(path)}…`));
     try {
       await onOpen(path);
       status.hidden = true;
+      input.classList.remove("wrong");
     } catch (e) {
-      status.replaceChildren(h("span", { style: { color: "var(--danger)" } }, e.message));
+      say(h("span", { class: "bad" }, e.message));
+      input.classList.add("wrong");
     }
   };
   openBtn.onclick = () => go(input.value.trim());
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") go(input.value.trim()); });
+  input.addEventListener("input", () => input.classList.remove("wrong"));
 
   const enablePicker = () => {
     if (window.pywebview?.api?.pick_gguf) {
@@ -44,27 +46,26 @@ export function mount(root, { onOpen }) {
   enablePicker();
   addEventListener("pywebviewready", enablePicker);
   window.aiHealthDropped = (p) => { input.value = p; go(p); };
-  drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
-  drop.addEventListener("dragleave", () => drop.classList.remove("over"));
-  drop.addEventListener("drop", (e) => {
+  root.addEventListener("dragover", (e) => { e.preventDefault(); root.classList.add("over"); });
+  root.addEventListener("dragleave", (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove("over"); });
+  root.addEventListener("drop", (e) => {
     e.preventDefault();
-    drop.classList.remove("over");
+    root.classList.remove("over");
     // In the desktop window the native handler reports the real path; a plain
     // browser does not expose it, so ask for the path instead.
-    setTimeout(() => { if (!input.value) status.hidden = false, status.replaceChildren("This browser does not expose dropped file paths. Paste the path instead."); }, 300);
+    setTimeout(() => { if (!input.value) say("A browser does not tell where a dropped file is. Paste its path instead."); }, 300);
   });
 
-  const list = (ul, items, empty) => {
-    ul.replaceChildren(...(items.length ? items.map((f) => h("li", {},
-      h("button", { onclick: () => go(f.path), title: f.path, disabled: f.exists === false },
-        h("span", { class: "name" }, basename(f.path)), h("span", { class: "num" }, f.exists === false ? "missing" : bytes(f.bytes)))))
-      : [h("li", { class: "none" }, empty)]));
+  const list = (el, items, none) => {
+    el.replaceChildren(...(items.length ? items.map((f) => h("button", { class: "file", onclick: () => go(f.path), title: f.path, disabled: f.exists === false },
+      h("span", {}, basename(f.path)), h("span", { class: "numbers" }, f.exists === false ? "no longer there" : bytes(f.bytes))))
+      : [h("p", { class: "look-muted" }, none)]));
   };
   const refresh = async () => {
     try {
       const f = await api.get("/api/model/files");
-      list(recent, f.recent, "Models you open appear here.");
-      list(found, f.found, `No .gguf files in ${f.search_dirs.slice(0, 2).join(" or ")}.`);
+      list(recent, f.recent, "The models you open appear here.");
+      list(found, f.found, `No .gguf file in ${f.search_dirs.slice(0, 2).join(" or ")}.`);
     } catch (e) {
       list(recent, [], e.message);
     }
