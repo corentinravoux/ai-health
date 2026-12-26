@@ -1,10 +1,7 @@
-// The page "Inside the model": choose a file, then its drawing, the list of its
-// tensors on the left, the numbers of one tensor on the right.
+// Explorer mode: start screen or workspace (summary, tree, diagram, inspector).
 import { api } from "../api.js";
 import { store } from "../store.js";
 import { h, toast } from "../ui.js";
-import { basename } from "../format.js";
-import * as details from "./details.js";
 import * as diagram from "./diagram.js";
 import * as inspector from "./inspector.js";
 import * as layerstrip from "./layerstrip.js";
@@ -14,22 +11,15 @@ import * as summary from "./summary.js";
 import * as tensortree from "./tensortree.js";
 
 export function mount(root) {
-  const start = h("div", { class: "start" });
-  const sum = h("div", { class: "sum" });
-  const tree = h("aside", { class: "tensors", "aria-label": "Tensors" });
-  const dia = h("div", { class: "drawing" });
-  const strip = h("div", { class: "layers" });
+  const start = h("div", { class: "ex-start" });
+  const sum = h("header", { class: "ex-sum" });
+  const tree = h("aside", { class: "ex-tree", "aria-label": "Tensors" });
   const place = h("div", { class: "place" });
-  const insp = h("aside", { class: "weights", "aria-label": "Weights" });
-  const parts = h("div", { class: "parts" }, tree, h("section", { class: "middle" }, dia, strip), insp, place);
-  const more = h("div", { class: "details", hidden: true });
-  const work = h("div", { class: "work", hidden: true }, sum, parts, more);
+  const dia = h("div", { class: "diagram-wrap" });
+  const strip = h("div", { class: "strip" });
+  const insp = h("aside", { class: "ex-insp", "aria-label": "Weight inspector" });
+  const work = h("div", { class: "ex", hidden: true }, sum, tree, h("section", { class: "ex-center" }, place, dia, strip), insp);
   root.append(start, work);
-
-  const show = (open) => {
-    start.hidden = open;
-    work.hidden = !open;
-  };
 
   // One open-and-fetch at a time: the server holds a single current model, so
   // overlapping opens could pair one model's architecture with another's
@@ -50,27 +40,24 @@ export function mount(root) {
     store.set("selectedTensor", null);
     store.set("layer", 0);
     store.set("placement", null);
-    show(true);
     store.set("model", arch);
+    start.hidden = true;
+    work.hidden = false;
   };
   const opener = openScreen.mount(start, { onOpen: open });
-  summary.mount(sum, {
-    onShow: (what) => { parts.hidden = what !== "diagram"; more.hidden = what === "diagram"; },
-    onClose: async () => {
-      await api.post("/api/model/close").catch(() => {});
-      show(false);
-      store.set("model", null);
-      opener.refresh();
-    },
-  });
-  details.mount(more);
+  summary.mount(sum, { onClose: async () => {
+    await api.post("/api/model/close").catch(() => {});
+    work.hidden = true; start.hidden = false;
+    store.set("model", null);
+    opener.refresh();
+  } });
   tensortree.mount(tree);
   placement.mount(place);
   diagram.mount(dia);
   layerstrip.mount(strip);
   inspector.mount(insp);
 
-  // the button "Inside the model" of a server, on the page "Now"
+  // "Explore this model" from a server card in the monitor
   store.on("exploreRequest", async (req) => {
     if (!req) return;
     document.querySelector('[data-mode-btn="explorer"]').click();
@@ -78,7 +65,7 @@ export function mount(root) {
       if (store.get("model")?.path !== req.path) await open(req.path);
       store.set("placementRequest", { pid: req.pid });
     } catch (e) {
-      toast(`${basename(req.path)} cannot be opened: ${e.message}`, { error: true });
+      toast(`Could not open ${req.path}: ${e.message}`, { error: true });
     }
   }, { immediate: false });
 
@@ -88,7 +75,7 @@ export function mount(root) {
     store.set("tensors", tensors);
     store.set("tensorIndex", new Map(tensors.map((t) => [t.name, t])));
     store.set("layer", 0);
-    show(true);
     store.set("model", arch);
+    start.hidden = true; work.hidden = false;
   }).catch(() => { /* nothing open yet */ });
 }

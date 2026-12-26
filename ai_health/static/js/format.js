@@ -1,60 +1,42 @@
-// Numbers as the pages write them. Unknown is always "–". A GB is 1024³ bytes,
-// as graphics cards and memory are sold; between a number and its unit, a space
-// that never breaks.
-const DASH = "–";
-const NB = "\u00a0";
+// Number formatting shared by every view. Unknown is always "—".
+const DASH = "—";
 const known = (x) => x !== null && x !== undefined && Number.isFinite(x);
 
-export function bytes(n, digits = 1) {
+export function bytes(n, digits = 2) {
   if (!known(n)) return DASH;
-  if (n === 0) return "0";
-  const units = ["B", "KB", "MB", "GB", "TB"];
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
   let i = 0;
   let v = Math.abs(n);
-  while (v >= 1000 && i < units.length - 1) { v /= 1024; i++; }
-  return `${(n < 0 ? -v : v).toFixed(i === 0 || v >= 100 ? 0 : digits)}${NB}${units[i]}`;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  const d = i === 0 ? 0 : v >= 100 ? 0 : v >= 10 ? Math.min(1, digits) : digits;
+  return `${(n < 0 ? -v : v).toFixed(d)} ${units[i]}`;
 }
-export function gb(n, digits = 1) { return known(n) ? (n / 2 ** 30).toFixed(digits) : DASH; }
-export function rate(x) { return known(x) ? (x >= 10 ? num(x) : x.toFixed(1)) : DASH; }
-export function pct(x, digits = 0) { return known(x) ? `${x.toFixed(digits)}${NB}%` : DASH; }
+export function gib(n, digits = 1) { return known(n) ? (n / 2 ** 30).toFixed(digits) : DASH; }
+export function rate(x) { return known(x) ? (x >= 100 ? x.toFixed(0) : x.toFixed(1)) : DASH; }
+export function pct(x, digits = 0) { return known(x) ? `${x.toFixed(digits)}%` : DASH; }
 export function num(n) {
   if (!known(n)) return DASH;
-  return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
 }
 export function params(n) {
   if (!known(n)) return DASH;
-  if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e10 ? 1 : 2)} billion`;
-  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} million`;
-  return num(n);
+  if (n >= 1e9) return `${(n / 1e9).toFixed(n >= 1e10 ? 1 : 2)} B`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)} M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)} k`;
+  return `${n}`;
+}
+export function dur(s) {
+  if (!known(s)) return DASH;
+  if (s < 60) return `${Math.round(s)} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
+  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
 }
 export function sci(x) {
   if (!known(x)) return DASH;
   const a = Math.abs(x);
-  const s = a !== 0 && (a < 1e-3 || a >= 1e4) ? x.toExponential(2) : x.toFixed(a < 0.1 ? 4 : 3);
-  return s.replace("-", "−");
+  if (a !== 0 && (a < 1e-3 || a >= 1e4)) return x.toExponential(2);
+  return x.toFixed(a < 0.1 ? 4 : 3);
 }
-export function shape(s) { return Array.isArray(s) ? s.map(num).join(" × ") : DASH; }
+export function shape(s) { return Array.isArray(s) ? s.join(" × ") : DASH; }
 export function basename(p) { return p ? String(p).split("/").pop() : DASH; }
-
-const WORDS = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-export function word(n) { return WORDS[n] ?? num(n); }
-export function capital(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
-export function clock(t, seconds = true) {
-  return new Date(t * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}) });
-}
-export function ago(s) {
-  if (s < 55) return `${Math.round(s)} seconds ago`;
-  const m = Math.max(1, Math.round(s / 60));
-  const w = { 1: "one", 5: "five", 15: "fifteen" }[m] || word(m);
-  return `${w} minute${m > 1 ? "s" : ""} ago`;
-}
-
-// "Qwen3-4B-Q4_K_M.gguf" -> "Qwen3 4B"; the type of the numbers is said elsewhere.
-export function modelName(file) {
-  if (!file) return DASH;
-  if (/^[\w.[\]:-]+:\d+$/.test(file)) return file;  // a server known only by its address
-  const s = basename(file).replace(/\.gguf$/i, "").replace(/-\d{5}-of-\d{5}$/, "")
-    .replace(/[-.](?:UD-)?(?:I?Q\d\w*|B?F16|F32)$/i, "");
-  return s.replace(/[-_]+/g, " ").trim() || file;
-}
 export { DASH, known };

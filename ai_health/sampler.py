@@ -22,7 +22,6 @@ from ai_health.llama.metrics import ThroughputTracker, slot_decoded
 from ai_health.llama.probe import ProbeResult, ServerProbe
 
 MiB = 2**20
-GiB = 2**30
 SERVER_ROLES = ("server", "router-child")
 STOPPED_KEEP_S = 60
 SWAP_DANGER = 512 * MiB  # a little old swap is normal; this much hurts tokens/s
@@ -222,7 +221,6 @@ class Sampler:
                 "vram_bytes": vram_by_pid.get(lp.pid) if lp else None,
                 "children": lp.children if lp else [],
                 "cpu_layers": _cpu_layers_reason(args) if args else None,
-                "n_layer": block_count_of(args.model) if args else None,
             })
         for key in list(self._trackers):
             if key not in live_keys:
@@ -278,37 +276,29 @@ class Sampler:
 
     @staticmethod
     def _warnings(sample: dict, procs) -> list[dict]:
-        # Commands stand between back quotes: the page writes them as such.
         out = []
-        for lp in procs:
-            if lp.swap:
-                who = "the model" if len(procs) == 1 else f"{lp.exe_name} (process {lp.pid})"
-                size = f"{lp.swap / GiB:.1f} GB" if lp.swap >= GiB else f"{lp.swap / MiB:.0f} MB"
-                slow = lp.swap >= SWAP_DANGER
-                out.append({"level": "danger" if slow else "warn", "code": "llm_swapping",
-                            "text": f"Part of {who} is in swap, {size} of it"
-                                    + (": this is why it is slow." if slow else "."),
-                            "hint": "Memory is too small for what runs on the processor. "
-                                    "Put more layers on the card, or take a smaller model."})
-        devices = sample["gpu"]["devices"]
-        for d in devices:
+        for d in sample["gpu"]["devices"]:
             frac = d["mem_used"] / d["mem_total"] if d["mem_total"] else 0
-            card = "The graphics card" if len(devices) == 1 else d["name"]
             if frac > 0.95:
                 out.append({"level": "danger", "code": "vram_high",
-                            "text": f"{card} is {100 * frac:.0f}\u00a0% full.",
-                            "hint": "A longer conversation may not fit. Lower `-ngl` or `-c`, add `--n-cpu-moe`, "
-                                    "or store the conversation in `q8_0`: `-ctk q8_0 -ctv q8_0`."})
+                            "text": f"VRAM {frac:.0%} full on {d['name']}",
+                            "hint": "Lower -ngl, add --n-cpu-moe, reduce -c or quantize the KV cache (-ctk q8_0 -ctv q8_0)."})
             elif frac > 0.85:
                 out.append({"level": "warn", "code": "vram_high",
-                            "text": f"{card} is {100 * frac:.0f}\u00a0% full.",
-                            "hint": "Little room is left for a longer conversation."})
+                            "text": f"VRAM {frac:.0%} used on {d['name']}",
+                            "hint": "Little headroom left for a longer context."})
+        for lp in procs:
+            if lp.swap:
+                out.append({"level": "danger" if lp.swap >= SWAP_DANGER else "warn",
+                            "code": "llm_swapping",
+                            "text": f"{lp.exe_name} (pid {lp.pid}) has {lp.swap / MiB:.0f} MiB in swap",
+                            "hint": "RAM is too small for what runs on CPU: offload more to GPU or use a smaller quant."})
         for s in sample["servers"]:
             label = s["name"]
             if s["auth"] and s["slots_status"] in ("auth", "disabled") and s["metrics_status"] != "ok":
                 out.append({"level": "warn", "code": "server_auth",
-                            "text": f"The server on port {s['port']} asks for a key: its speed cannot be read.",
-                            "hint": "It was started with `--api-key`. Its memory and its work are still shown."})
+                            "text": f"{label}: endpoints need an API key (--api-key), tokens/s cannot be read",
+                            "hint": "Process, memory and VRAM figures are still shown."})
             elif s["metrics_status"] == "disabled" and s["role"] != "external":
                 out.append({"level": "info", "code": "metrics_off",
                             "text": f"{label}: /metrics is off, tokens/s comes from /slots",

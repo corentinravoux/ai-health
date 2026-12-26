@@ -1,18 +1,12 @@
-// What is wrong, the worst first, each with what to do. What is only worth
-// knowing (level "info") is said in the sentence about the model.
+// Warnings, most severe first, each with what to do about it.
 import { store } from "../store.js";
-import { h, sign, words } from "../ui.js";
+import { h } from "../ui.js";
 
 export function mount(root) {
-  let said = "";
   store.on("sample", (sample) => {
-    const ws = (sample.warnings || []).filter((w) => w.level !== "info");
-    const key = JSON.stringify(ws);
-    if (key === said) return;
-    said = key;
+    const ws = sample.warnings || [];
     root.hidden = ws.length === 0;
-    root.replaceChildren(...ws.map((w) => h("li", { class: w.level === "danger" ? "bad-one" : "warning", role: w.level === "danger" ? "alert" : null },
-      sign(w.level === "danger" ? "bad" : "warning"),
-      h("div", {}, words(w.text), w.hint ? h("small", {}, words(w.hint)) : ""))));
+    root.replaceChildren(...ws.map((w) => h("div", { class: "warning", "data-level": w.level, role: w.level === "danger" ? "alert" : null },
+      h("i"), h("div", {}, w.text), w.hint ? h("div", { class: "hint" }, w.hint) : "")));
   });
 }

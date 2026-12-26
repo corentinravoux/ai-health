@@ -26,7 +26,7 @@ from . import api
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("image/svg+xml", ".svg")
-mimetypes.add_type("font/ttf", ".ttf")
+mimetypes.add_type("font/woff2", ".woff2")
 MAX_BODY = 1 * 2**20
 HEARTBEAT_S = 15.0
 

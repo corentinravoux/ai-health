@@ -31,7 +31,7 @@ def test_js_imports_resolve():
 
 
 def test_css_urls_resolve():
-    for f in STATIC.rglob("*.css"):
+    for f in (STATIC / "css").glob("*.css"):
         for rel in URL_IN_CSS.findall(f.read_text()):
             if rel.startswith(("data:", "#")):
                 continue
@@ -40,7 +40,7 @@ def test_css_urls_resolve():
 
 def test_no_external_urls():
     for f in STATIC.rglob("*"):
-        if f.suffix not in (".html", ".js", ".css", ".svg"):
+        if f.suffix not in (".html", ".js", ".css", ".svg") or "vendor" in f.parts:
             continue
         text = f.read_text()
         hits = [u for u in re.findall(r'https?://[^\s"\')]+', text)

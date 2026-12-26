@@ -1,4 +1,4 @@
-# AI health
+# ai-health
 
 [![tests](https://github.com/corentinravoux/ai-health/actions/workflows/tests.yml/badge.svg)](https://github.com/corentinravoux/ai-health/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -6,21 +6,16 @@
 A Linux desktop app for watching a local LLM run on your own machine, and
 for understanding the model itself.
 
-- **Now** (live): tokens per second, VRAM, RAM and swap, GPU load, the
+- **Monitor** (live): tokens per second, VRAM, RAM and swap, GPU load, the
   llama.cpp processes and the flags they were started with, per-slot
-  progress and context fill, and what is wrong, with what to change.
-- **Inside the model** (on demand): opens a GGUF file and draws its architecture as
+  progress and context fill, and warnings that tell you what to change.
+- **Explorer** (on demand): opens a GGUF file and draws its architecture as
   a diagram, lets you inspect every weight tensor (heatmap, distribution,
   statistics), and shows which layers your llama-server flags put on the GPU
   and whether the model fits in VRAM.
 
-![Now: the speed over the last minutes, and one row for each thing that can run out](docs/screenshots/monitor.png)
-![Inside the model: its tensors, its drawing, and the numbers of one tensor](docs/screenshots/explorer.png)
-
-The same pages in the light theme: [Now](docs/screenshots/monitor-light.png),
-[Inside the model](docs/screenshots/explorer-light.png); and
-[a model with experts](docs/screenshots/explorer-moe.png). The models and the
-numbers in these pictures are invented.
+![Monitor](docs/screenshots/monitor.png)
+![Explorer](docs/screenshots/explorer.png)
 
 Built for llama.cpp on an NVIDIA GPU. It only observes: it never starts,
 stops or reconfigures your servers.
@@ -50,13 +45,9 @@ ai-health --open ~/models/x.gguf
 ai-health --extra-server 127.0.0.1:8099   # also probe a server with no local process
 ```
 
-Keys: `1` Now, `2` Inside the model. Theme (dark or light) is at the bottom of
-the menu. "Map", in the row Graphics memory, shows who holds the card's memory.
-Point at a drawing to read its values at that moment.
+Keys: `1` monitor, `2` explorer. The theme toggle is in the left rail.
 
 ## How the numbers are obtained
-
-Sizes are in units of 1024: 1 GB is 1024³ bytes.
 
 | Number | Source |
 |---|---|
@@ -64,7 +55,7 @@ Sizes are in units of 1024: 1 GB is 1024³ bytes.
 | RAM, swap, CPU, threads | `psutil`; per-process swap from `VmSwap` in `/proc/<pid>/status` |
 | Processes and flags | `llama`/`llama-*` executables; flags from `/proc/<pid>/cmdline` and `LLAMA_ARG_*` environment variables; the port from the listening socket (the default changed from 8080 to 9931 across llama.cpp versions) |
 | Tokens per second, live | `/slots`: tokens decoded between two samples, while a request is running |
-| Tokens per second, exact | `/metrics` (start llama-server with `--metrics`): decode tokens over decode time. llama-server only updates these counters when a request finishes, so the title switches to this value at the end of each request |
+| Tokens per second, exact | `/metrics` (start llama-server with `--metrics`): decode tokens over decode time. llama-server only updates these counters when a request finishes, so the readout switches to this value at the end of each request |
 | Context fill | `/slots`: prompt tokens + tokens decoded, against the slot's `n_ctx` |
 
 The app samples once per second and keeps 15 minutes of history in memory.
@@ -73,10 +64,10 @@ With a model loaded, one sample costs about 20 ms of CPU (2 % of one core,
 from `/proc/<pid>/status`, not from smaps, which would cost ~165 ms per sample. Probes to llama-server time
 out after 300 ms, so a busy server never stalls the monitor.
 
-## On the card, or on the processor
+## Placement overlay
 
-Given a running server (or flags you type), the drawing shows in full what
-llama.cpp puts on the card, and in grey what stays on the processor. The rules come from the llama.cpp source
+Given a running server (or flags you type), the explorer colours each tensor
+by where llama.cpp puts it. The rules come from the llama.cpp source
 (`src/llama-model.cpp`, `common/common.h`, `src/llama-model-loader.cpp`):
 
 - `token_embd` (the input layer) always stays on the CPU.
@@ -95,7 +86,7 @@ buffer. Checked against a real server: `-ngl 12` on Qwen3-4B gave exactly the
 layers llama.cpp reported ("offloaded 12/37 layers"), and an estimate of
 1.47 GiB against 1.49 GiB used.
 
-## Numbers of a tensor
+## Weight inspector
 
 Tensors are memory-mapped and dequantized one at a time with `gguf-py`
 (requests are serialised and duplicates share one result). Large tensors are
@@ -107,7 +98,7 @@ drawn.
 
 ## External viewers
 
-If installed, the tab Details offers buttons to open the same file in
+If installed, the explorer offers buttons to open the same file in
 [Netron](https://github.com/lutzroeder/netron) (experimental GGUF support) and
 in [Google Model Explorer](https://github.com/google-ai-edge/model-explorer)
 with the [`model-explorer-gguf`](https://pypi.org/project/model-explorer-gguf/)
@@ -127,10 +118,8 @@ python -m ai_health.devtools.screenshot out.png --mode explorer --open demo.gguf
 ```
 
 The front end is plain HTML, CSS and ES modules with no build step;
-the drawings are SVG. Colours, controls, icon and fonts (Barlow, IBM Plex Mono,
-SIL OFL) are in `ai_health/static/look/`, so the app works offline. That
-folder is written by onelook, the common look of these apps: change it there,
-not here.
+uPlot and the fonts (Instrument Sans, Martian Mono, SIL OFL) are vendored in
+`ai_health/static/vendor/`, so the app works offline.
 
 ## License
 
